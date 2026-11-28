@@ -26,6 +26,7 @@ export interface ProductRecord {
   is_pinned: boolean;
   frequently_bought_with: string[];
   image: string;
+  [key: string]: unknown;
 }
 
 export interface SynonymRule {

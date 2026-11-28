@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 :root {
+  --font-playfair: 'Playfair Display', Georgia, serif;
+  --font-jakarta: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
   --canvas-bg: #F9F8F6;
   --surface: #FFFFFF;
   --border-stone: #E5E2DC;

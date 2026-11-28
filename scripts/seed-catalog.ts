@@ -201,7 +201,7 @@ async function seed() {
   console.log(`📦 Uploading ${catalog.length} multi-variant luxury products to ${INDEX_NAME}...`);
   await client.saveObjects({
     indexName: INDEX_NAME,
-    objects: catalog,
+    objects: catalog as unknown as Record<string, unknown>[],
   });
 
   console.log(`✅ Successfully seeded ${catalog.length} products, settings, and synonyms to "${INDEX_NAME}"!`);
