@@ -162,8 +162,47 @@ async function seed() {
       distinct: 1,
       typoTolerance: true,
       customRanking: ['desc(is_pinned)', 'desc(in_stock)', 'desc(margin_score)'],
+      replicas: [`${INDEX_NAME}_price_asc`, `${INDEX_NAME}_price_desc`],
     },
   });
+
+  console.log('🔀 Configuring Price Sort Replicas...');
+  await Promise.all([
+    client.setSettings({
+      indexName: `${INDEX_NAME}_price_asc`,
+      indexSettings: {
+        searchableAttributes: ['title', 'brand', 'category', 'color', 'description'],
+        attributesForFaceting: [
+          'searchable(brand)',
+          'searchable(category)',
+          'color',
+          'sizes',
+          'in_stock',
+          'price',
+        ],
+        attributeForDistinct: 'product_group_id',
+        distinct: 1,
+        ranking: ['asc(price)', 'typo', 'geo', 'words', 'filters', 'proximity', 'attribute', 'exact', 'custom'],
+      },
+    }),
+    client.setSettings({
+      indexName: `${INDEX_NAME}_price_desc`,
+      indexSettings: {
+        searchableAttributes: ['title', 'brand', 'category', 'color', 'description'],
+        attributesForFaceting: [
+          'searchable(brand)',
+          'searchable(category)',
+          'color',
+          'sizes',
+          'in_stock',
+          'price',
+        ],
+        attributeForDistinct: 'product_group_id',
+        distinct: 1,
+        ranking: ['desc(price)', 'typo', 'geo', 'words', 'filters', 'proximity', 'attribute', 'exact', 'custom'],
+      },
+    }),
+  ]);
 
   console.log('📖 Saving Synonym Rules...');
   await client.saveSynonyms({

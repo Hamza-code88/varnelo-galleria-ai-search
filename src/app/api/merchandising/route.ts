@@ -21,14 +21,16 @@ export async function GET() {
       pinHighMargin: localDemoState.pinHighMargin,
       demoteOOS: localDemoState.demoteOOS,
       synonyms: localDemoState.synonyms,
+      rules: localDemoState.rules,
     });
   }
 
   try {
     const client = algoliasearch(APP_ID!, ADMIN_KEY!);
-    const [settings, synRes] = await Promise.all([
+    const [settings, synRes, rulesRes] = await Promise.all([
       client.getSettings({ indexName: INDEX_NAME }),
       client.searchSynonyms({ indexName: INDEX_NAME }),
+      client.searchRules({ indexName: INDEX_NAME }),
     ]);
 
     const customRanking = settings.customRanking || [];
@@ -40,6 +42,12 @@ export async function GET() {
       synonyms: (synRes.hits || []).map((s: any) => ({
         objectID: s.objectID,
         synonyms: s.synonyms || [],
+      })),
+      rules: (rulesRes.hits || []).map((r: any) => ({
+        objectID: r.objectID,
+        pattern: r.conditions?.[0]?.pattern || '',
+        promoteObjectID: r.consequence?.promote?.[0]?.objectID || '',
+        position: r.consequence?.promote?.[0]?.position ?? 0,
       })),
     });
   } catch (error: any) {
@@ -57,7 +65,6 @@ export async function POST(req: Request) {
     const { action, payload } = body;
 
     if (!isLiveAlgolia) {
-      // Update local demo state so InstantSearch refresh() reflects changes immediately
       if (action === 'updateRanking') {
         localDemoState.pinHighMargin = Boolean(payload.pinHighMargin);
         localDemoState.demoteOOS = Boolean(payload.demoteOOS);
@@ -75,6 +82,17 @@ export async function POST(req: Request) {
       } else if (action === 'deleteSynonym') {
         localDemoState.synonyms = localDemoState.synonyms.filter(
           (s) => s.objectID !== payload.synonymId
+        );
+      } else if (action === 'saveRule') {
+        localDemoState.rules.push({
+          objectID: `rule-${Date.now()}`,
+          pattern: payload.query.trim(),
+          promoteObjectID: payload.objectID,
+          position: Number(payload.position) || 0,
+        });
+      } else if (action === 'deleteRule') {
+        localDemoState.rules = localDemoState.rules.filter(
+          (r) => r.objectID !== payload.ruleId
         );
       }
 
@@ -128,6 +146,37 @@ export async function POST(req: Request) {
       await client.deleteSynonym({
         indexName: INDEX_NAME,
         objectID: synonymId,
+      });
+    } else if (action === 'saveRule') {
+      const { query, objectID, position } = payload;
+      const ruleId = `rule-${Date.now()}`;
+      await client.saveRule({
+        indexName: INDEX_NAME,
+        objectID: ruleId,
+        rule: {
+          objectID: ruleId,
+          conditions: [
+            {
+              anchoring: 'contains',
+              pattern: query.trim(),
+            },
+          ],
+          consequence: {
+            promote: [
+              {
+                objectID,
+                position: Number(position) || 0,
+              },
+            ],
+          },
+          enabled: true,
+        },
+      });
+    } else if (action === 'deleteRule') {
+      const { ruleId } = payload;
+      await client.deleteRule({
+        indexName: INDEX_NAME,
+        objectID: ruleId,
       });
     }
 

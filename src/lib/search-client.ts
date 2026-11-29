@@ -2,9 +2,9 @@ import { liteClient as algoliasearch } from 'algoliasearch/lite';
 import { INITIAL_PRODUCTS } from './mock-catalog';
 import { ProductRecord } from '@/types/product';
 
-export const APP_ID = process.env.NEXT_PUBLIC_ALGOLIA_APP_ID || '';
-export const SEARCH_KEY = process.env.NEXT_PUBLIC_ALGOLIA_SEARCH_KEY || '';
-export const INDEX_NAME = process.env.NEXT_PUBLIC_ALGOLIA_INDEX_NAME || 'varnelo_products';
+export const APP_ID = (process.env.NEXT_PUBLIC_ALGOLIA_APP_ID || '').trim();
+export const SEARCH_KEY = (process.env.NEXT_PUBLIC_ALGOLIA_SEARCH_KEY || '').trim();
+export const INDEX_NAME = (process.env.NEXT_PUBLIC_ALGOLIA_INDEX_NAME || 'varnelo_products').trim();
 
 export const isAlgoliaConfigured = Boolean(
   APP_ID &&
@@ -27,6 +27,12 @@ export let localDemoState = {
     { objectID: 'syn-coat', synonyms: ['coat', 'jacket', 'outerwear'] },
     { objectID: 'syn-timepiece', synonyms: ['timepiece', 'watch'] },
   ],
+  rules: [] as Array<{
+    objectID: string;
+    pattern: string;
+    promoteObjectID: string;
+    position: number;
+  }>,
 };
 
 function expandQueryTerms(query: string): string[] {
@@ -131,8 +137,8 @@ const mockAlgoliaClient = {
       const requestedFacets: string[] = Array.isArray(params.facets)
         ? params.facets
         : params.facets
-        ? [params.facets]
-        : [];
+          ? [params.facets]
+          : [];
 
       const terms = expandQueryTerms(query);
 
@@ -161,18 +167,39 @@ const mockAlgoliaClient = {
           matchesNumericFilters(p, numericFilters)
       );
 
-      // Apply customRanking: desc(is_pinned), desc(in_stock), desc(margin_score)
-      facetMatched.sort((a, b) => {
-        if (localDemoState.pinHighMargin) {
-          if (a.is_pinned && !b.is_pinned) return -1;
-          if (!a.is_pinned && b.is_pinned) return 1;
+      // Apply replica sort or customRanking: desc(is_pinned), desc(in_stock), desc(margin_score)
+      if (req.indexName.endsWith('_price_asc')) {
+        facetMatched.sort((a, b) => a.price - b.price);
+      } else if (req.indexName.endsWith('_price_desc')) {
+        facetMatched.sort((a, b) => b.price - a.price);
+      } else {
+        facetMatched.sort((a, b) => {
+          if (localDemoState.pinHighMargin) {
+            if (a.is_pinned && !b.is_pinned) return -1;
+            if (!a.is_pinned && b.is_pinned) return 1;
+          }
+          if (localDemoState.demoteOOS) {
+            if (a.in_stock && !b.in_stock) return -1;
+            if (!a.in_stock && b.in_stock) return 1;
+          }
+          return b.margin_score - a.margin_score;
+        });
+      }
+
+      // Apply per-query merchandising Rules
+      if (query.trim()) {
+        const lowerQ = query.toLowerCase();
+        for (const rule of localDemoState.rules) {
+          if (lowerQ.includes(rule.pattern.toLowerCase())) {
+            const idx = facetMatched.findIndex((p) => p.objectID === rule.promoteObjectID);
+            if (idx !== -1) {
+              const [promoted] = facetMatched.splice(idx, 1);
+              const targetPos = Math.min(Math.max(0, rule.position), facetMatched.length);
+              facetMatched.splice(targetPos, 0, promoted);
+            }
+          }
         }
-        if (localDemoState.demoteOOS) {
-          if (a.in_stock && !b.in_stock) return -1;
-          if (!a.in_stock && b.in_stock) return 1;
-        }
-        return b.margin_score - a.margin_score;
-      });
+      }
 
       const facets: Record<string, Record<string, number>> = {};
       requestedFacets.forEach((f) => {
@@ -188,13 +215,13 @@ const mockAlgoliaClient = {
       const prices = matched.map((p) => p.price);
       const facets_stats = requestedFacets.includes('price') || requestedFacets.includes('*')
         ? {
-            price: {
-              min: prices.length ? Math.min(...prices) : 50,
-              max: prices.length ? Math.max(...prices) : 1000,
-              avg: 300,
-              sum: prices.reduce((a, b) => a + b, 0),
-            },
-          }
+          price: {
+            min: prices.length ? Math.min(...prices) : 50,
+            max: prices.length ? Math.max(...prices) : 1000,
+            avg: 300,
+            sum: prices.reduce((a, b) => a + b, 0),
+          },
+        }
         : undefined;
 
       const pagedHits = facetMatched.slice(page * hitsPerPage, (page + 1) * hitsPerPage);
@@ -219,6 +246,25 @@ const mockAlgoliaClient = {
   },
 };
 
-export const searchClient = isAlgoliaConfigured
-  ? algoliasearch(APP_ID, SEARCH_KEY)
-  : (mockAlgoliaClient as unknown as ReturnType<typeof algoliasearch>);
+const liveClient = isAlgoliaConfigured ? algoliasearch(APP_ID, SEARCH_KEY) : null;
+
+export const searchClient = (
+  liveClient
+    ? {
+      ...liveClient,
+      search: async (requests: Parameters<typeof liveClient.search>[0]) => {
+        try {
+          return await liveClient.search(requests);
+        } catch (err) {
+          console.warn(
+            'Algolia host unreachable, falling back to local catalog:',
+            err instanceof Error ? err.message : err
+          );
+          return mockAlgoliaClient.search(
+            requests as Array<{ indexName: string; params?: Record<string, any> }>
+          );
+        }
+      },
+    }
+    : mockAlgoliaClient
+) as unknown as ReturnType<typeof algoliasearch>;

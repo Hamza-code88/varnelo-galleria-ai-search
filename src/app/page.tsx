@@ -1,7 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
-import { InstantSearch, Configure, useHits, useInstantSearch, useSearchBox } from 'react-instantsearch';
+import React, { useState, useEffect } from 'react';
+import {
+  InstantSearch,
+  Configure,
+  Pagination,
+  useHits,
+  useInstantSearch,
+  useSearchBox,
+  useSortBy,
+} from 'react-instantsearch';
 import { searchClient, INDEX_NAME } from '@/lib/search-client';
 import { Navbar } from '@/components/Navbar';
 import { FilterSidebar } from '@/components/FilterSidebar';
@@ -11,20 +19,54 @@ import { QuickViewModal } from '@/components/QuickViewModal';
 import { ProductRecord, ColorVariant } from '@/types/product';
 import { ShoppingBag } from '@/components/icons';
 
+const BAG_STORAGE_KEY = 'varnelo_galleria_bag_v1';
+
 function StorefrontContent() {
   const { items: hits } = useHits<ProductRecord>();
   const { results } = useInstantSearch();
   const { query, refine } = useSearchBox();
+  const { currentRefinement: currentSort, options: sortOptions, refine: refineSort } = useSortBy({
+    items: [
+      { label: 'Sort by: Featured', value: INDEX_NAME },
+      { label: 'Price: Low to High', value: `${INDEX_NAME}_price_asc` },
+      { label: 'Price: High to Low', value: `${INDEX_NAME}_price_desc` },
+    ],
+  });
 
   const [merchantMode, setMerchantMode] = useState(false);
   const [bagItems, setBagItems] = useState<
     Array<{ product: ProductRecord; variant: ColorVariant; size: string }>
   >([]);
+  const [bagLoaded, setBagLoaded] = useState(false);
   const [isBagDrawerOpen, setIsBagDrawerOpen] = useState(false);
 
   // Quick View Modal
   const [quickViewProduct, setQuickViewProduct] = useState<ProductRecord | null>(null);
   const [quickViewVariantIndex, setQuickViewVariantIndex] = useState(0);
+
+  // Load persisted bag from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(BAG_STORAGE_KEY);
+      if (saved) {
+        setBagItems(JSON.parse(saved));
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setBagLoaded(true);
+    }
+  }, []);
+
+  // Save bag changes to localStorage
+  useEffect(() => {
+    if (!bagLoaded) return;
+    try {
+      localStorage.setItem(BAG_STORAGE_KEY, JSON.stringify(bagItems));
+    } catch {
+      // ignore storage errors
+    }
+  }, [bagItems, bagLoaded]);
 
   const handleOpenQuickView = (product: ProductRecord, variantIndex: number = 0) => {
     setQuickViewProduct(product);
@@ -33,6 +75,10 @@ function StorefrontContent() {
 
   const handleAddToBag = (product: ProductRecord, variant: ColorVariant, size: string) => {
     setBagItems((prev) => [...prev, { product, variant, size }]);
+  };
+
+  const handleRemoveFromBag = (idx: number) => {
+    setBagItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const totalHits = results?.nbHits ?? hits.length;
@@ -56,7 +102,7 @@ function StorefrontContent() {
 
           {/* Right Product Grid Area */}
           <div className="flex-1 w-full">
-            {/* Header: Results Count & Sort Dropdown */}
+            {/* Header: Results Count & Live SortBy Dropdown */}
             <div className="flex items-center justify-between pb-5">
               <div className="flex items-center gap-2 text-[14px] text-[#14181F] font-normal">
                 <span>
@@ -79,9 +125,22 @@ function StorefrontContent() {
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[13px] text-[#14181F] cursor-pointer hover:text-[#0F5C4C]">
-                <span>Sort by: Featured</span>
-                <span className="text-[11px] font-mono">⌄</span>
+              <div className="relative">
+                <select
+                  value={currentSort}
+                  onChange={(e) => refineSort(e.target.value)}
+                  aria-label="Sort products"
+                  className="appearance-none bg-white border border-[#E5E2DC] hover:border-[#0F5C4C] text-[13px] text-[#14181F] rounded-lg pl-3 pr-8 py-1.5 focus:outline-none focus:border-[#0F5C4C] cursor-pointer transition-colors"
+                >
+                  {sortOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-[#5C626D]">
+                  ⌄
+                </span>
               </div>
             </div>
 
@@ -94,15 +153,33 @@ function StorefrontContent() {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {hits.map((product) => (
-                  <ProductCard
-                    key={product.objectID}
-                    product={product}
-                    onQuickView={handleOpenQuickView}
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {hits.map((product) => (
+                    <ProductCard
+                      key={product.objectID}
+                      product={product}
+                      onQuickView={handleOpenQuickView}
+                    />
+                  ))}
+                </div>
+
+                {/* Pagination Widget */}
+                <div className="pt-8 pb-4 flex justify-center">
+                  <Pagination
+                    showFirst={false}
+                    showLast={false}
+                    classNames={{
+                      root: 'flex items-center justify-center',
+                      list: 'flex items-center gap-1.5',
+                      item: 'inline-flex',
+                      link: 'min-w-9 h-9 px-3 rounded-lg border border-[#E5E2DC] bg-white text-[13px] text-[#14181F] hover:border-[#0F5C4C] hover:text-[#0F5C4C] flex items-center justify-center transition-colors cursor-pointer',
+                      selectedItem: '[&>a]:!bg-[#0F5C4C] [&>a]:!text-white [&>a]:!border-[#0F5C4C] font-semibold',
+                      disabledItem: 'opacity-40 pointer-events-none',
+                    }}
                   />
-                ))}
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -137,7 +214,7 @@ function StorefrontContent() {
               </div>
               <button
                 onClick={() => setIsBagDrawerOpen(false)}
-                className="text-xs font-medium text-[#5C626D] hover:text-[#14181F]"
+                className="text-xs font-medium text-[#5C626D] hover:text-[#14181F] cursor-pointer"
               >
                 Close
               </button>
@@ -154,13 +231,13 @@ function StorefrontContent() {
                     key={`${item.product.objectID}-${idx}`}
                     className="flex items-center justify-between p-3 rounded-xl bg-[#FAF9F7] border border-[#E5E2DC]"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <img
                         src={item.variant.image}
                         alt={item.product.title}
-                        className="w-12 h-12 object-contain rounded-lg bg-white p-1 border border-[#E5E2DC]"
+                        className="w-12 h-12 object-contain rounded-lg bg-white p-1 border border-[#E5E2DC] shrink-0"
                       />
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#14181F] line-clamp-1">
                           {item.product.title}
                         </p>
@@ -169,9 +246,19 @@ function StorefrontContent() {
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#14181F]">
-                      ${item.product.price}
-                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0 ml-2">
+                      <span className="text-xs font-bold text-[#14181F]">
+                        ${item.product.price}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFromBag(idx)}
+                        className="text-xs text-[#7A7F87] hover:text-[#D96B43] cursor-pointer"
+                        aria-label="Remove item"
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -185,7 +272,7 @@ function StorefrontContent() {
                     ${bagItems.reduce((acc, curr) => acc + curr.product.price, 0)}
                   </span>
                 </div>
-                <button className="w-full h-11 rounded-xl bg-[#0F5C4C] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#0c473b] transition-all">
+                <button className="w-full h-11 rounded-xl bg-[#0F5C4C] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#0c473b] transition-all cursor-pointer">
                   Proceed to Checkout
                 </button>
               </div>

@@ -15,6 +15,13 @@ interface SynonymEntry {
   synonyms: string[];
 }
 
+interface RuleEntry {
+  objectID: string;
+  pattern: string;
+  promoteObjectID: string;
+  position: number;
+}
+
 export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
   isOpen,
   onClose,
@@ -28,14 +35,23 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
     { objectID: 'syn-kicks', synonyms: ['kicks', 'running shoes'] },
     { objectID: 'syn-nikey', synonyms: ['nikey', 'nike'] },
   ]);
+  const [rules, setRules] = useState<RuleEntry[]>([]);
 
+  // Synonym form state
   const [isAddingSynonym, setIsAddingSynonym] = useState(false);
   const [newTermA, setNewTermA] = useState('');
   const [newTermB, setNewTermB] = useState('');
+
+  // Per-query Rule form state
+  const [isAddingRule, setIsAddingRule] = useState(false);
+  const [ruleQuery, setRuleQuery] = useState('sneakers');
+  const [ruleProductID, setRuleProductID] = useState('');
+  const [rulePosition, setRulePosition] = useState(0);
+
   const [isApplying, setIsApplying] = useState(false);
   const [latencyText, setLatencyText] = useState('Apply & Re-Index (12ms)');
 
-  // Sync live Algolia settings & synonyms when drawer opens
+  // Sync live Algolia settings, synonyms & rules when drawer opens
   useEffect(() => {
     if (!isOpen) return;
     fetch('/api/merchandising')
@@ -47,10 +63,19 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
           if (Array.isArray(data.synonyms) && data.synonyms.length > 0) {
             setSynonyms(data.synonyms);
           }
+          if (Array.isArray(data.rules)) {
+            setRules(data.rules);
+          }
         }
       })
       .catch(() => {});
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!ruleProductID && hits.length > 0) {
+      setRuleProductID(hits[0].objectID);
+    }
+  }, [hits, ruleProductID]);
 
   if (!isOpen) return null;
 
@@ -80,6 +105,51 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'deleteSynonym', payload: { synonymId } }),
+    });
+    refresh();
+  };
+
+  const handleSaveRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetID = ruleProductID || hits[0]?.objectID;
+    if (!ruleQuery.trim() || !targetID) return;
+
+    const newRule: RuleEntry = {
+      objectID: `rule-${Date.now()}`,
+      pattern: ruleQuery.trim(),
+      promoteObjectID: targetID,
+      position: rulePosition,
+    };
+
+    setRules((prev) => [...prev, newRule]);
+    setIsAddingRule(false);
+
+    const res = await fetch('/api/merchandising', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'saveRule',
+        payload: {
+          query: newRule.pattern,
+          objectID: newRule.promoteObjectID,
+          position: newRule.position,
+        },
+      }),
+    });
+    const data = await res.json();
+    if (data.latencyMs) {
+      setLatencyText(`Rule saved in ${data.latencyMs}ms`);
+      setTimeout(() => setLatencyText('Apply & Re-Index (12ms)'), 3000);
+    }
+    refresh();
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    setRules((prev) => prev.filter((r) => r.objectID !== ruleId));
+    await fetch('/api/merchandising', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'deleteRule', payload: { ruleId } }),
     });
     refresh();
   };
@@ -139,7 +209,7 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
               Merchant Merchandising Rules
             </h2>
             <p className="text-[13px] text-[#5C626D] mt-1">
-              Manage search relevance &amp; ranking
+              Manage search relevance, ranking &amp; query rules
             </p>
           </div>
           <button
@@ -163,12 +233,14 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
                 role="switch"
                 aria-checked={pinHighMargin}
                 onClick={() => setPinHighMargin(!pinHighMargin)}
-                 className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${pinHighMargin ? 'bg-[#0F5C4C]' : 'bg-[#D1CCC4]'
-                  }`}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                  pinHighMargin ? 'bg-[#0F5C4C]' : 'bg-[#D1CCC4]'
+                }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${pinHighMargin ? 'translate-x-4' : 'translate-x-0'
-                    }`}
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
+                    pinHighMargin ? 'translate-x-4' : 'translate-x-0'
+                  }`}
                 />
               </button>
             </div>
@@ -182,12 +254,14 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
                 role="switch"
                 aria-checked={demoteOOS}
                 onClick={() => setDemoteOOS(!demoteOOS)}
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${demoteOOS ? 'bg-[#0F5C4C]' : 'bg-[#D1CCC4]'
-                  }`}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                  demoteOOS ? 'bg-[#0F5C4C]' : 'bg-[#D1CCC4]'
+                }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${demoteOOS ? 'translate-x-4' : 'translate-x-0'
-                    }`}
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
+                    demoteOOS ? 'translate-x-4' : 'translate-x-0'
+                  }`}
                 />
               </button>
             </div>
@@ -199,7 +273,7 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
           {pinnedProduct && (
             <div className="space-y-3">
               <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#5C626D]">
-                Active Pinned Items
+                Global Pinned Item
               </h3>
 
               <div className="rounded-2xl border border-[#E5E2DC] p-4 bg-white shadow-2xs space-y-3">
@@ -237,6 +311,136 @@ export const MerchantDrawer: React.FC<MerchantDrawerProps> = ({
               </div>
             </div>
           )}
+
+          <hr className="border-[#E5E2DC]/80" />
+
+          {/* Per-Query Merchandising Rules (Algolia Rules API) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#5C626D]">
+                Per-Query Rules
+              </h3>
+              {!isAddingRule && (
+                <button
+                  type="button"
+                  onClick={() => setIsAddingRule(true)}
+                  className="text-[12px] font-semibold text-[#0F5C4C] hover:underline cursor-pointer"
+                >
+                  + Add Rule
+                </button>
+              )}
+            </div>
+
+            {rules.length === 0 && !isAddingRule && (
+              <p className="text-[12px] text-[#7A7F87]">
+                Promote a specific product only when a user searches a specific query (e.g. &quot;sneakers&quot;).
+              </p>
+            )}
+
+            {rules.length > 0 && (
+              <div className="space-y-2">
+                {rules.map((r) => {
+                  const matchedProd = hits.find((h) => h.objectID === r.promoteObjectID);
+                  return (
+                    <div
+                      key={r.objectID}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAF8F5] border border-[#E5E2DC] text-[12px]"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <span className="font-semibold text-[#0F5C4C]">
+                          &ldquo;{r.pattern}&rdquo;
+                        </span>{' '}
+                        <span className="text-[#5C626D]">→</span>{' '}
+                        <span className="font-medium text-[#14181F] truncate">
+                          {matchedProd ? matchedProd.title : r.promoteObjectID}
+                        </span>{' '}
+                        <span className="text-[11px] font-mono text-[#7A7F87]">
+                          (Pos #{r.position + 1})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRule(r.objectID)}
+                        className="text-[#7A7F87] hover:text-[#D96B43] font-bold px-1 cursor-pointer"
+                        aria-label="Delete rule"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {isAddingRule && (
+              <form
+                onSubmit={handleSaveRule}
+                className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E5E2DC] space-y-2.5"
+              >
+                <div>
+                  <label className="block text-[11px] font-medium text-[#5C626D] mb-1">
+                    When query contains:
+                  </label>
+                  <input
+                    type="text"
+                    value={ruleQuery}
+                    onChange={(e) => setRuleQuery(e.target.value)}
+                    placeholder="e.g. sneakers"
+                    className="w-full h-8 px-2.5 text-[12px] bg-white rounded-lg border border-[#E5E2DC] focus:outline-none focus:border-[#0F5C4C]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-medium text-[#5C626D] mb-1">
+                      Promote product:
+                    </label>
+                    <select
+                      value={ruleProductID}
+                      onChange={(e) => setRuleProductID(e.target.value)}
+                      className="w-full h-8 px-2 text-[12px] bg-white rounded-lg border border-[#E5E2DC] focus:outline-none focus:border-[#0F5C4C]"
+                    >
+                      {hits.slice(0, 15).map((h) => (
+                        <option key={h.objectID} value={h.objectID}>
+                          {h.title} (${h.price})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#5C626D] mb-1">
+                      Position:
+                    </label>
+                    <select
+                      value={rulePosition}
+                      onChange={(e) => setRulePosition(Number(e.target.value))}
+                      className="w-full h-8 px-2 text-[12px] bg-white rounded-lg border border-[#E5E2DC] focus:outline-none focus:border-[#0F5C4C]"
+                    >
+                      <option value={0}>#1</option>
+                      <option value={1}>#2</option>
+                      <option value={2}>#3</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    className="h-8 px-3.5 rounded-lg bg-[#0F5C4C] text-white text-[12px] font-medium cursor-pointer"
+                  >
+                    Save Rule
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingRule(false)}
+                    className="h-8 px-2 text-[12px] text-[#5C626D] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           <hr className="border-[#E5E2DC]/80" />
 
