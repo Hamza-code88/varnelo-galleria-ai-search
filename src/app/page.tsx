@@ -68,6 +68,13 @@ function StorefrontContent() {
     }
   }, [bagItems, bagLoaded]);
 
+  // The record Algolia returns is the variant that matched (its `color` field);
+  // open the Quick View on that variant, not always variant #0.
+  const variantIndexForColor = (p: ProductRecord) => {
+    const idx = p.variants?.findIndex((v) => v.color === p.color) ?? -1;
+    return idx >= 0 ? idx : 0;
+  };
+
   const handleOpenQuickView = (product: ProductRecord, variantIndex: number = 0) => {
     setQuickViewProduct(product);
     setQuickViewVariantIndex(variantIndex);
@@ -91,7 +98,7 @@ function StorefrontContent() {
         onToggleMerchantMode={() => setMerchantMode(!merchantMode)}
         bagCount={bagItems.length}
         onOpenBag={() => setIsBagDrawerOpen(true)}
-        onSelectProduct={(p) => handleOpenQuickView(p, 0)}
+        onSelectProduct={(p) => handleOpenQuickView(p, variantIndexForColor(p))}
       />
 
       {/* Main Content Area */}

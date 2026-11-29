@@ -9,7 +9,12 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, onQuickView }) => {
-  const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
+  // Show the variant that actually matched the search/filter (product.color),
+  // not always variant #0 — otherwise a color filter looks like it did nothing.
+  const [selectedVariantIndex, setSelectedVariantIndex] = useState(() => {
+    const idx = product.variants?.findIndex((v) => v.color === product.color) ?? -1;
+    return idx >= 0 ? idx : 0;
+  });
 
   const currentVariant: ColorVariant =
     product.variants && product.variants[selectedVariantIndex]

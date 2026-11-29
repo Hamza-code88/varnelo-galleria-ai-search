@@ -26,6 +26,7 @@ const DEFAULT_COLORS = [
   'Terracotta',
   'Sandstone',
   'Midnight Navy',
+  'Natural White',
 ];
 const DEFAULT_SIZES = ['8', '9', '10', '11'];
 
