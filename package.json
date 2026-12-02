@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "seed": "tsx scripts/seed-catalog.ts"
+    "seed": "tsx scripts/seed-catalog.ts",
+    "seed:big": "tsx scripts/seed-big-catalog.ts"
   },
   "dependencies": {
     "algoliasearch": "^5.65.0",
