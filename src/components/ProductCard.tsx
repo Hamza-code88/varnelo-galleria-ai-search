@@ -36,23 +36,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onQuickView }
         </span>
       );
     }
-    if (stockCount <= 3) {
+    if (stockCount <= 5) {
       return (
         <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#FBECE6] text-[#D96B43]">
           Low Stock ({stockCount} left)
         </span>
       );
     }
-    if (stockCount === 14) {
-      return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#E6F2EF] text-[#0F5C4C]">
-          In Stock (14 left)
-        </span>
-      );
-    }
     return (
       <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#E6F2EF] text-[#0F5C4C]">
-        In Stock
+        In Stock ({stockCount} left)
       </span>
     );
   };
@@ -93,11 +86,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onQuickView }
         </h3>
 
         <p className="text-[12px] text-[#7A7F87] line-clamp-1 mt-0.5">
-          {currentVariant.color === 'Natural White'
-            ? 'Natural White and off-white leather'
-            : currentVariant.color === 'Metallic matte Gray'
-              ? 'Metallic matte Gray on dark-bands...'
-              : currentVariant.color}
+          {currentVariant.color}
         </p>
       </div>
 

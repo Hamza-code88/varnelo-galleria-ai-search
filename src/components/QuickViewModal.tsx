@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X } from './icons';
 import { ProductRecord, ColorVariant } from '@/types/product';
 
@@ -12,6 +12,27 @@ interface QuickViewModalProps {
   allProducts: ProductRecord[];
 }
 
+const FALLBACK_BUNDLES = [
+  {
+    id: 'bundle-socks',
+    title: 'Merino Running Socks',
+    price: 24,
+    image: 'https://images.unsplash.com/photo-1586350977771-b3b0abd50c82?q=80&w=400&auto=format&fit=crop',
+  },
+  {
+    id: 'bundle-trees',
+    title: 'Cedar Shoe Trees',
+    price: 38,
+    image: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?q=80&w=400&auto=format&fit=crop',
+  },
+  {
+    id: 'bundle-kit',
+    title: 'Leather Care Kit',
+    price: 32,
+    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?q=80&w=400&auto=format&fit=crop',
+  },
+];
+
 export const QuickViewModal: React.FC<QuickViewModalProps> = ({
   product,
   initialVariantIndex = 0,
@@ -22,12 +43,57 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(initialVariantIndex);
   const [selectedSize, setSelectedSize] = useState('9');
   const [buttonText, setButtonText] = useState('Add to Bag');
+  const [addedBundles, setAddedBundles] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setSelectedVariantIndex(initialVariantIndex);
-    setSelectedSize('9');
+    setSelectedSize(product?.sizes?.[0] || '9');
     setButtonText('Add to Bag');
+    setAddedBundles({});
   }, [product, initialVariantIndex]);
+
+  const bundleItems = useMemo(() => {
+    if (!product) return [];
+
+    // 1. Try matching explicit frequently_bought_with IDs from live catalog
+    if (product.frequently_bought_with?.length) {
+      const explicitMatches = product.frequently_bought_with
+        .map((id) => allProducts.find((p) => p.objectID === id))
+        .filter((p): p is ProductRecord => Boolean(p));
+      if (explicitMatches.length >= 3) {
+        return explicitMatches.slice(0, 3).map((p) => ({
+          id: p.objectID,
+          title: p.title,
+          price: p.price,
+          image: p.image,
+          record: p,
+        }));
+      }
+    }
+
+    // 2. Otherwise pick up to 3 complementary items from different categories/groups
+    const complementary = allProducts
+      .filter(
+        (p) =>
+          p.product_group_id !== product.product_group_id &&
+          p.in_stock &&
+          p.category !== product.category
+      )
+      .slice(0, 3);
+
+    if (complementary.length >= 3) {
+      return complementary.map((p) => ({
+        id: p.objectID,
+        title: p.title,
+        price: p.price,
+        image: p.image,
+        record: p,
+      }));
+    }
+
+    // 3. Fallback to curated luxury care essentials
+    return FALLBACK_BUNDLES.map((b) => ({ ...b, record: null as ProductRecord | null }));
+  }, [product, allProducts]);
 
   if (!product) return null;
 
@@ -35,53 +101,53 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
     product.variants && product.variants[selectedVariantIndex]
       ? product.variants[selectedVariantIndex]
       : {
-        color: product.color,
-        hex: product.color_hex,
-        in_stock: product.in_stock,
-        stock_count: product.stock_count,
-        image: product.image,
-        sku: product.sku,
-      };
+          color: product.color,
+          hex: product.color_hex,
+          in_stock: product.in_stock,
+          stock_count: product.stock_count,
+          image: product.image,
+          sku: product.sku,
+        };
 
   const handleMainAdd = () => {
+    if (!currentVariant.in_stock || currentVariant.stock_count === 0) return;
     onAddToBag(product, currentVariant, selectedSize);
     setButtonText('Added to Bag!');
     setTimeout(() => setButtonText('Add to Bag'), 2000);
   };
 
-  // 3 complementary bundle recommendations matching screen-4-quick-view.jfif
-  const bundleItems = [
-    {
-      id: 'bundle-socks',
-      title: 'Merino Running Socks',
-      price: '$24',
-      image: 'https://images.unsplash.com/photo-1586350977771-b3b0abd50c82?q=80&w=400&auto=format&fit=crop',
-    },
-    {
-      id: 'bundle-trees',
-      title: 'Cedar Shoe Trees',
-      price: '$38',
-      image: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?q=80&w=400&auto=format&fit=crop',
-    },
-    {
-      id: 'bundle-kit',
-      title: 'Leather Care Kit',
-      price: '$32',
-      image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?q=80&w=400&auto=format&fit=crop',
-    },
-  ];
-
-  const handleBundleAdd = (item: (typeof bundleItems)[0]) => {
-    onAddToBag(
-      {
-        ...product,
-        objectID: item.id,
-        title: item.title,
-        price: parseInt(item.price.replace('$', '')),
-      },
-      currentVariant,
-      'Standard'
-    );
+  const handleBundleAdd = (item: (typeof bundleItems)[number]) => {
+    if (item.record) {
+      const v = item.record.variants?.[0] || {
+        color: item.record.color,
+        hex: item.record.color_hex,
+        in_stock: item.record.in_stock,
+        stock_count: item.record.stock_count,
+        image: item.record.image,
+        sku: item.record.sku,
+      };
+      onAddToBag(item.record, v, item.record.sizes?.[0] || 'Standard');
+    } else {
+      onAddToBag(
+        {
+          ...product,
+          objectID: item.id,
+          title: item.title,
+          price: item.price,
+          image: item.image,
+        },
+        {
+          ...currentVariant,
+          image: item.image,
+          color: 'Standard',
+        },
+        'Standard'
+      );
+    }
+    setAddedBundles((prev) => ({ ...prev, [item.id]: true }));
+    setTimeout(() => {
+      setAddedBundles((prev) => ({ ...prev, [item.id]: false }));
+    }, 1500);
   };
 
   return (
@@ -98,6 +164,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
         <button
           onClick={onClose}
           className="absolute top-5 right-5 z-20 p-1.5 text-[#14181F] hover:text-[#0F5C4C] transition-colors cursor-pointer"
+          aria-label="Close modal"
         >
           <X className="w-5 h-5 stroke-[1.5]" />
         </button>
@@ -115,9 +182,9 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
 
           {/* Right: Product Details */}
           <div className="md:col-span-6 space-y-4">
-            {/* Wordmark */}
+            {/* Brand Wordmark */}
             <span className="font-playfair text-[13px] tracking-[0.22em] text-[#14181F] uppercase block">
-              VARNELO GALLERIA
+              {product.brand}
             </span>
 
             {/* Title */}
@@ -135,11 +202,8 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
               ${product.price}
             </div>
 
-            {/* Stock & SKU Pills */}
-            <div className="flex items-center gap-2 pt-0.5">
-              <span className="inline-flex px-3 py-1 rounded-md text-[12px] font-medium bg-[#E6F2EF] text-[#0F5C4C]">
-                In Stock (14 left)
-              </span>
+            {/* Dynamic Stock & SKU Pills */}
+            <div className="flex items-center gap-2 pt-0.5 flex-wrap">
               {!currentVariant.in_stock || currentVariant.stock_count === 0 ? (
                 <span className="inline-flex px-3 py-1 rounded-md text-[12px] font-medium bg-[#EFECE6] text-[#7A7F87]">
                   Out of Stock
@@ -153,67 +217,82 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                   In Stock ({currentVariant.stock_count} left)
                 </span>
               )}
-              <span className="inline-flex px-2.5 py-1 rounded-md text-[11px] font-mono text-[#5C626D] bg-[#F4F2EE]">
-                SKU AUR-SNK-09
-                SKU {currentVariant.sku}
-              </span>
+              {currentVariant.sku && (
+                <span className="inline-flex px-2.5 py-1 rounded-md text-[11px] font-mono text-[#5C626D] bg-[#F4F2EE]">
+                  SKU {currentVariant.sku}
+                </span>
+              )}
             </div>
 
             {/* Color Swatches */}
-            <div className="space-y-2 pt-1">
-              <div className="text-[13px] font-medium text-[#14181F]">
-                Color: <span className="font-normal text-[#5C626D]">{currentVariant.color}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                {product.variants?.map((v, idx) => {
-                  const isSelected = idx === selectedVariantIndex;
-                  return (
-                    <button
-                      key={v.color}
-                      type="button"
-                      onClick={() => setSelectedVariantIndex(idx)}
-                      title={v.color}
-                      className={`w-6 h-6 rounded-full border transition-all ${isSelected
-                        ? 'ring-2 ring-offset-2 ring-[#0F5C4C] scale-105 border-transparent'
-                        : 'border-[#D1CCC4] hover:scale-105'
+            {product.variants && product.variants.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <div className="text-[13px] font-medium text-[#14181F]">
+                  Color: <span className="font-normal text-[#5C626D]">{currentVariant.color}</span>
+                </div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {product.variants.map((v, idx) => {
+                    const isSelected = idx === selectedVariantIndex;
+                    return (
+                      <button
+                        key={`${v.color}-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedVariantIndex(idx)}
+                        title={v.color}
+                        className={`w-6 h-6 rounded-full border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'ring-2 ring-offset-2 ring-[#0F5C4C] scale-105 border-transparent'
+                            : 'border-[#D1CCC4] hover:scale-105'
                         }`}
-                      style={{ backgroundColor: v.hex }}
-                    />
-                  );
-                })}
+                        style={{ backgroundColor: v.hex }}
+                        aria-label={`Select ${v.color}`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Size Selector */}
-            <div className="space-y-2 pt-1">
-              <div className="text-[13px] font-medium text-[#14181F]">Size</div>
-              <div className="flex items-center gap-2">
-                {product.sizes.map((s) => {
-                  const isSelected = s === selectedSize;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setSelectedSize(s)}
-                      className={`w-11 h-9 rounded-lg border text-[13px] font-normal transition-all flex items-center justify-center ${isSelected
-                        ? 'bg-[#0F5C4C] text-white border-[#0F5C4C]'
-                        : 'bg-white text-[#14181F] border-[#E5E2DC] hover:border-[#14181F]'
+            {product.sizes && product.sizes.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <div className="text-[13px] font-medium text-[#14181F]">Size</div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {product.sizes.map((s) => {
+                    const isSelected = s === selectedSize;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSelectedSize(s)}
+                        className={`min-w-11 px-2.5 h-9 rounded-lg border text-[13px] font-normal transition-all flex items-center justify-center cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#0F5C4C] text-white border-[#0F5C4C]'
+                            : 'bg-white text-[#14181F] border-[#E5E2DC] hover:border-[#14181F]'
                         }`}
-                    >
-                      {s}
-                    </button>
-                  );
-                })}
+                      >
+                        {s}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Add to Bag Button */}
             <div className="pt-2">
               <button
                 onClick={handleMainAdd}
-                className="w-full h-11 rounded-xl bg-[#0F5C4C] hover:bg-[#0c473b] text-white text-[14px] font-semibold transition-all shadow-sm flex items-center justify-center cursor-pointer"
+                disabled={!currentVariant.in_stock || currentVariant.stock_count === 0}
+                className={`w-full h-11 rounded-xl text-[14px] font-semibold transition-all shadow-sm flex items-center justify-center ${
+                  currentVariant.in_stock && currentVariant.stock_count > 0
+                    ? 'bg-[#0F5C4C] hover:bg-[#0c473b] text-white cursor-pointer'
+                    : 'bg-[#EFECE6] text-[#7A7F87] cursor-not-allowed'
+                }`}
               >
-                {buttonText}
+                {currentVariant.in_stock && currentVariant.stock_count > 0
+                  ? buttonText
+                  : 'Out of Stock'}
               </button>
             </div>
           </div>
@@ -226,30 +305,37 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {bundleItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-2xl border border-[#E5E2DC] p-3.5 bg-white shadow-2xs space-y-3"
-              >
-                <div className="relative aspect-[4/3] rounded-xl bg-[#F4F2EE] p-3 flex items-center justify-center overflow-hidden">
-                  <img
-                    src={item.image}
-                    alt={item.title}
-                    className="w-full h-full object-contain"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleBundleAdd(item)}
-                    className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-white border border-[#E5E2DC] text-[11px] font-semibold text-[#14181F] hover:bg-[#0F5C4C] hover:text-white hover:border-[#0F5C4C] transition-all cursor-pointer shadow-2xs"
-                  >
-                    + Add
-                  </button>
+            {bundleItems.map((item) => {
+              const isAdded = Boolean(addedBundles[item.id]);
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-2xl border border-[#E5E2DC] p-3.5 bg-white shadow-2xs space-y-3"
+                >
+                  <div className="relative aspect-[4/3] rounded-xl bg-[#F4F2EE] p-3 flex items-center justify-center overflow-hidden">
+                    <img
+                      src={item.image}
+                      alt={item.title}
+                      className="w-full h-full object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleBundleAdd(item)}
+                      className={`absolute top-2 right-2 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-all cursor-pointer shadow-2xs ${
+                        isAdded
+                          ? 'bg-[#0F5C4C] text-white border-[#0F5C4C]'
+                          : 'bg-white border-[#E5E2DC] text-[#14181F] hover:bg-[#0F5C4C] hover:text-white hover:border-[#0F5C4C]'
+                      }`}
+                    >
+                      {isAdded ? '✓ Added' : '+ Add'}
+                    </button>
+                  </div>
+                  <div className="text-[12px] font-semibold text-[#14181F] text-center truncate">
+                    {item.title} • <span className="font-normal text-[#5C626D]">${item.price}</span>
+                  </div>
                 </div>
-                <div className="text-[12px] font-semibold text-[#14181F] text-center truncate">
-                  {item.title} • <span className="font-normal text-[#5C626D]">{item.price}</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   useInstantSearch,
   useSearchBox,
   useSortBy,
+  useClearRefinements,
 } from 'react-instantsearch';
 import { searchClient, INDEX_NAME } from '@/lib/search-client';
 import { Navbar } from '@/components/Navbar';
@@ -25,6 +26,8 @@ function StorefrontContent() {
   const { items: hits } = useHits<ProductRecord>();
   const { results } = useInstantSearch();
   const { query, refine } = useSearchBox();
+  const { refine: clearAllRefinements } = useClearRefinements();
+  const [checkoutDone, setCheckoutDone] = useState(false);
   const { currentRefinement: currentSort, options: sortOptions, refine: refineSort } = useSortBy({
     items: [
       { label: 'Sort by: Featured', value: INDEX_NAME },
@@ -153,11 +156,21 @@ function StorefrontContent() {
 
             {/* 3-Column Product Grid */}
             {hits.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#E5E2DC] p-12 text-center space-y-2">
+              <div className="bg-white rounded-2xl border border-[#E5E2DC] p-12 text-center space-y-3">
                 <p className="text-sm font-semibold text-[#14181F]">No matching products</p>
                 <p className="text-xs text-[#5C626D]">
                   Try clearing a filter or searching for another term like &quot;kicks&quot; or &quot;jacket&quot;.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    refine('');
+                    clearAllRefinements();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#0F5C4C] text-white text-xs font-semibold hover:bg-[#0c473b] transition-colors cursor-pointer"
+                >
+                  Clear Search &amp; Filters
+                </button>
               </div>
             ) : (
               <>
@@ -273,15 +286,41 @@ function StorefrontContent() {
 
             {bagItems.length > 0 && (
               <div className="pt-4 border-t border-[#E5E2DC] space-y-3">
-                <div className="flex justify-between text-sm font-bold text-[#14181F]">
+                <div className="flex justify-between items-center text-sm font-bold text-[#14181F]">
                   <span>Total</span>
-                  <span>
-                    ${bagItems.reduce((acc, curr) => acc + curr.product.price, 0)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setBagItems([])}
+                      className="text-xs font-normal text-[#5C626D] hover:text-[#D96B43] underline cursor-pointer"
+                    >
+                      Clear Bag
+                    </button>
+                    <span>
+                      ${bagItems.reduce((acc, curr) => acc + curr.product.price, 0)}
+                    </span>
+                  </div>
                 </div>
-                <button className="w-full h-11 rounded-xl bg-[#0F5C4C] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#0c473b] transition-all cursor-pointer">
-                  Proceed to Checkout
-                </button>
+                {checkoutDone ? (
+                  <div className="w-full py-3 rounded-xl bg-[#E6F2EF] text-[#0F5C4C] text-xs font-semibold text-center">
+                    ✓ Order placed! Thank you for shopping at Varnelo Galleria.
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCheckoutDone(true);
+                      setTimeout(() => {
+                        setBagItems([]);
+                        setCheckoutDone(false);
+                        setIsBagDrawerOpen(false);
+                      }, 2000);
+                    }}
+                    className="w-full h-11 rounded-xl bg-[#0F5C4C] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#0c473b] transition-all cursor-pointer"
+                  >
+                    Proceed to Checkout
+                  </button>
+                )}
               </div>
             )}
           </div>
